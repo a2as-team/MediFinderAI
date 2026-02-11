@@ -1,0 +1,281 @@
+manifest:
+  version: "0.1.3"
+  schema: https://a2as.org/cert/schema
+  subject:
+    name: tenkenzero/medifinderai
+    source: https://github.com/tenkenzero/medifinderai
+    branch: master
+    commit: "a3e39047"
+    scope: [MediFinderAgent/agent.py, MediFinderAgent/tools/__init__.py, MediFinderAgent/tools/prompts.py, MediFinderAgent/tools/query_tools.py,
+      MediFinderBot/agent.py, MediFinderBot/tools/__init__.py, MediFinderBot/tools/prompts.py, MediFinderBot/tools/query_tools.py,
+      MediFinderWatcher/agent.py, MediFinderWatcher/tools/__init__.py, MediFinderWatcher/tools/query_tools.py]
+  issued:
+    by: A2AS.org
+    at: '2026-02-11T16:58:04Z'
+    url: https://a2as.org/certified/agents/tenkenzero/medifinderai
+  signatures:
+    digest: sha256:Z14kdp9mhKKOzV8u3SEifvIDlFHjQYumC12lTMuVWN4
+    key: ed25519:uzbHUa2BTnrVjJfkYDzKVIjWZ82p_MuoldFXROEDc6U
+    sig: ed25519:6r6_A3upXWMW3Zj6lyLqq8_py0X3nJZz2mw6tMXbIc5JE0c-7QFwG8zDiV0NtxsbzDEHOE9Ll5jvaL-wUrxgBg
+
+agents:
+  AnalyticsAgent:
+    type: instance
+    models: [gemini-2.0-flash]
+    tools: [generate_low_stock_report, get_consumption_trends, find_top_consuming_region_for_medicine, find_most_consumed_medicine_by_region,
+      list_all_regions, search_medicines_by_name]
+    params:
+      name: MediFinderAnalyticsAgent
+      description: ANALYTICS_AGENT_DESC
+      instruction: ANALYTICS_AGENT_INST
+  NotificationAgent:
+    type: instance
+    models: [gemini-2.0-flash]
+    tools: [send_notification_email]
+    params:
+      name: NotificationAgent
+      description: Analiza un reporte de stock y decide si enviar una notificación por correo.
+      instruction: [Recibirás un reporte de stock en la clave de estado 'stock_report'., 'Si el reporte contiene datos (es
+          decir, no está vacío y el status es ''success''), entonces hay un problema de stock.', 'En ese caso, llama a la
+          herramienta ''send_notification_email'' con los siguientes argumentos:', '- recipient_email: ''analista.salud@minsa.gob.pe''',
+        '- subject: ''Alerta de Bajo Stock para [nombre_medicina] en [nombre_region]''', '- body: Un resumen del reporte de
+          stock que recibiste.', 'Si el reporte no contiene datos (status ''no_issues_found''), no hagas nada.']
+  PublicAgent:
+    type: instance
+    models: [gemini-2.0-flash]
+    tools: [find_medicine_details_by_name, find_centers_with_stock_by_medicine, find_centers_with_stock_by_medicine_region,
+      get_stock_details_for_medicine_at_center, list_all_regions, search_medicines_by_name]
+    params:
+      name: MediFinderPublicAgent
+      description: PUBLIC_AGENT_DESC
+      instruction: PUBLIC_AGENT_INST
+  RegionAnalyzerAgent:
+    type: instance
+    models: [gemini-2.0-flash]
+    tools: [find_most_consumed_medicine_by_region, generate_low_stock_report]
+    params:
+      name: RegionAnalyzer
+      description: Para una región dada, encuentra la medicina más consumida y luego genera un reporte de bajo stock para
+        esa medicina.
+      instruction: [Recibirás un nombre de región en la clave de estado 'current_region'., 'Paso 1: Usa la herramienta ''find_most_consumed_medicine_by_region''
+          con la región actual para encontrar la medicina más consumida. Guarda el nombre de la medicina en la clave de estado
+          ''top_medicine''.', 'Paso 2: Usa la herramienta ''generate_low_stock_report'' con la región actual y la medicina
+          de la clave ''top_medicine'' para obtener el reporte de stock. Guarda este reporte en la clave ''stock_report''.']
+  RegionFetcherAgent:
+    type: instance
+    models: [gemini-2.0-flash]
+    tools: [list_all_regions]
+    params:
+      name: RegionFetcher
+      description: Obtiene una lista de todas las regiones de la base de datos.
+      instruction: [Llama a la herramienta 'list_all_regions' para obtener la lista completa de regiones. Guarda el resultado
+          en la clave de estado 'region_list'.]
+      output_key: region_list
+  root_agent.0:
+    type: instance
+    models: [gemini-2.5-flash]
+    params:
+      sub_agents: [RegionFetcherAgent, RegionAnalyzerAgent, NotificationAgent]
+      instance: root_agent
+  root_agent.1:
+    type: instance
+    models: [gemini-2.0-flash]
+    params:
+      name: MediFinderRootAgent
+      description: ROOT_AGENT_DESC
+      instruction: ROOT_AGENT_INST
+      instance: root_agent
+      sub_agents: [PublicAgent, AnalyticsAgent]
+  root_agent.2:
+    type: instance
+    models: [gemini-2.0-flash]
+    tools: [find_medicine_details_by_name, find_centers_with_stock_by_medicine, find_centers_with_stock_by_medicine_region,
+      get_stock_details_for_medicine_at_center, list_all_regions, search_medicines_by_name]
+    params:
+      name: MediFinderPublicAgent
+      description: AGENT_DESCRIPTION
+      instruction: AGENT_INSTRUCTION
+      instance: root_agent
+
+models:
+  gemini-2.0-flash:
+    type: literal
+    agents: [RegionFetcherAgent, RegionAnalyzerAgent, NotificationAgent, PublicAgent, AnalyticsAgent, root_agent.1, root_agent.2]
+  gemini-2.5-flash:
+    type: default
+    agents: [root_agent.0]
+
+tools:
+  find_centers_with_stock_by_medicine:
+    type: function
+    agents: [PublicAgent, root_agent.2]
+    params:
+      module: query_tools.find_centers_with_stock_by_medicine
+      description: Encuentra centros médicos en TODAS las regiones que tienen stock (>0) de un medicamento.
+  find_centers_with_stock_by_medicine_region:
+    type: function
+    agents: [PublicAgent, root_agent.2]
+    params:
+      module: query_tools.find_centers_with_stock_by_medicine_region
+      description: Encuentra centros médicos con stock (>0) de un medicamento, opcionalmente filtrando por región.
+  find_medicine_details_by_name:
+    type: function
+    agents: [PublicAgent, root_agent.2]
+    params:
+      module: query_tools.find_medicine_details_by_name
+      description: |-
+        Busca detalles específicos de medicamentos que coincidan con un nombre dado.
+        Proporciona detalles como código, descripción, dosis y concentración.
+  find_most_consumed_medicine_by_region:
+    type: function
+    agents: [RegionAnalyzerAgent, AnalyticsAgent]
+    params:
+      module: analytics_tools.find_most_consumed_medicine_by_region
+  find_top_consuming_region_for_medicine:
+    type: function
+    agents: [AnalyticsAgent]
+    params:
+      module: analytics_tools.find_top_consuming_region_for_medicine
+  generate_low_stock_report:
+    type: function
+    agents: [RegionAnalyzerAgent, AnalyticsAgent]
+    params:
+      module: analytics_tools.generate_low_stock_report
+  get_consumption_trends:
+    type: function
+    agents: [AnalyticsAgent]
+    params:
+      module: analytics_tools.get_consumption_trends
+  get_stock_details_for_medicine_at_center:
+    type: function
+    agents: [PublicAgent, root_agent.2]
+    params:
+      module: query_tools.get_stock_details_for_medicine_at_center
+      description: Obtiene los detalles de stock más recientes para un medicamento en un centro médico específico.
+  list_all_regions:
+    type: function
+    agents: [RegionFetcherAgent, PublicAgent, AnalyticsAgent, root_agent.2]
+    params:
+      module: query_tools.list_all_regions
+      description: Lista todas las regiones disponibles en la base de datos.
+  search_medicines_by_name:
+    type: function
+    agents: [PublicAgent, AnalyticsAgent, root_agent.2]
+    params:
+      module: query_tools.search_medicines_by_name
+      description: Busca medicamentos disponibles por nombre (limitado a 20 resultados).
+  send_notification_email:
+    type: function
+    agents: [NotificationAgent]
+    params:
+      module: analytics_tools.send_notification_email
+
+teams:
+  root_agent:
+    type: hierarchy
+    agents: [root_agent, RegionFetcherAgent, RegionAnalyzerAgent, NotificationAgent]
+  root_agent.1:
+    type: hierarchy
+    agents: [root_agent.1, PublicAgent, AnalyticsAgent]
+
+imports:
+  agent: agent
+  Agent: google.adk.agents.Agent
+  AGENT_DESCRIPTION: tools.prompts.AGENT_DESCRIPTION
+  AGENT_INSTRUCTION: tools.prompts.AGENT_INSTRUCTION
+  ANALYTICS_AGENT_DESC: tools.prompts.ANALYTICS_AGENT_DESC
+  ANALYTICS_AGENT_INST: tools.prompts.ANALYTICS_AGENT_INST
+  analytics_tools: tools.analytics_tools
+  AsyncGenerator: typing.AsyncGenerator
+  BaseAgent: google.adk.agents.BaseAgent
+  DictCursor: psycopg2.extras.DictCursor
+  Event: google.adk.events.Event
+  InvocationContext: google.adk.agents.invocation_context.InvocationContext
+  load_dotenv: dotenv.load_dotenv
+  Optional: typing.Optional
+  os: os
+  psycopg2: psycopg2
+  PUBLIC_AGENT_DESC: tools.prompts.PUBLIC_AGENT_DESC
+  PUBLIC_AGENT_INST: tools.prompts.PUBLIC_AGENT_INST
+  query_tools: tools.query_tools
+  ROOT_AGENT_DESC: tools.prompts.ROOT_AGENT_DESC
+  ROOT_AGENT_INST: tools.prompts.ROOT_AGENT_INST
+  sql: psycopg2.sql
+
+functions:
+  _run_async_impl:
+    type: async
+    module: MediFinderWatcher.agent
+    args: [self, ctx]
+    params:
+      returns: AsyncGenerator
+  find_centers_with_stock_by_medicine:
+    type: sync
+    module: MediFinderBot.tools.query_tools
+    args: [medicine_name]
+    params:
+      returns: dict
+  find_centers_with_stock_by_medicine_region:
+    type: sync
+    module: MediFinderBot.tools.query_tools
+    args: [medicine_name, region_name]
+    params:
+      returns: dict
+  find_medicine_details_by_name:
+    type: sync
+    module: MediFinderBot.tools.query_tools
+    args: [medicine_name]
+    params:
+      returns: dict
+  get_db_connection:
+    type: sync
+    module: MediFinderBot.tools.query_tools
+  get_stock_details_for_medicine_at_center:
+    type: sync
+    module: MediFinderBot.tools.query_tools
+    args: [medicine_name, center_name]
+    params:
+      returns: dict
+  list_all_regions:
+    type: sync
+    module: MediFinderBot.tools.query_tools
+    params:
+      returns: dict
+  search_medicines_by_name:
+    type: sync
+    module: MediFinderBot.tools.query_tools
+    args: [search_term]
+    params:
+      returns: dict
+
+variables:
+  DB_HOST:
+    type: env
+    params:
+      caller: [os.getenv]
+      path: [MediFinderWatcher.tools.query_tools, MediFinderAgent.tools.query_tools, MediFinderBot.tools.query_tools]
+  DB_NAME:
+    type: env
+    params:
+      caller: [os.getenv]
+      path: [MediFinderWatcher.tools.query_tools, MediFinderAgent.tools.query_tools, MediFinderBot.tools.query_tools]
+  DB_PASS:
+    type: env
+    params:
+      caller: [os.getenv]
+      path: [MediFinderWatcher.tools.query_tools, MediFinderAgent.tools.query_tools, MediFinderBot.tools.query_tools]
+  DB_PORT:
+    type: env
+    params:
+      caller: [os.getenv]
+      path: [MediFinderWatcher.tools.query_tools, MediFinderAgent.tools.query_tools, MediFinderBot.tools.query_tools]
+  DB_USER:
+    type: env
+    params:
+      caller: [os.getenv]
+      path: [MediFinderWatcher.tools.query_tools, MediFinderAgent.tools.query_tools, MediFinderBot.tools.query_tools]
+  LANGUAGE:
+    type: env
+    params:
+      caller: [os.getenv]
+      path: [MediFinderAgent.tools.prompts, MediFinderBot.tools.prompts]
